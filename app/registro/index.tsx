@@ -1,15 +1,20 @@
+// app/registro/index.tsx
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Appbar, Button, Divider, List, Provider as PaperProvider, Paragraph } from 'react-native-paper';
-import { Generador } from '../../types';
+import { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, Alert, TextInput } from 'react-native';
+import { Button, List, Divider } from 'react-native-paper';
+import { Colors } from '@/constants/theme';
+import { Generador, RegistroCombustible } from '@/types';
+import * as Haptics from 'expo-haptics';
 
-export default function RegistrarScreen() {
-  const [generadorId, setGeneradorId] = useState('');
-  const [nivel, setNivel] = useState('');
-  const [observaciones, setObservaciones] = useState('');
+export default function RegistroScreen() {
   const [generadores, setGeneradores] = useState<Generador[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [litros, setLitros] = useState('');
+  const [horas, setHoras] = useState('');
+  const [nivel, setNivel] = useState('');
+  const [comentario, setComentario] = useState('');
   const [loading, setLoading] = useState(true);
   const router = useRouter();
 
@@ -19,169 +24,204 @@ export default function RegistrarScreen() {
 
   const cargarGeneradores = async () => {
     try {
-      const generadoresGuardados = await AsyncStorage.getItem('generadores');
-      if (generadoresGuardados) {
-        setGeneradores(JSON.parse(generadoresGuardados));
+      const guardados = await AsyncStorage.getItem('generadores');
+      if (guardados) {
+        setGeneradores(JSON.parse(guardados));
       } else {
-        setGeneradores([
-          { id: 'G-001', nombre: 'Generador Principal', nivel: 75, estado: 'Operativo', ubicacion: 'Sede Santa Elena' },
-          { id: 'G-002', nombre: 'Generador Secundario', nivel: 45, estado: 'Operativo', ubicacion: 'Sede Santa Elena' },
-          { id: 'G-003', nombre: 'Generador Reserva', nivel: 15, estado: 'Alerta', ubicacion: 'Sede Santa Elena' },
-        ]);
+        const defaults = [
+          { id: 'G-001', nombre: 'Generador Principal', nivel: 75, estado: 'Operativo', ubicacion: 'Sede Santa Elena', litrosActuales: 750, capacidadTotal: 1000, consumoPorHora: 45 },
+          { id: 'G-002', nombre: 'Generador Secundario', nivel: 45, estado: 'Operativo', ubicacion: 'Sede Santa Elena', litrosActuales: 450, capacidadTotal: 1000, consumoPorHora: 38 },
+          { id: 'G-003', nombre: 'Generador Reserva', nivel: 15, estado: 'Alerta', ubicacion: 'Sede Santa Elena', litrosActuales: 150, capacidadTotal: 1000, consumoPorHora: 42 },
+        ];
+        await AsyncStorage.setItem('generadores', JSON.stringify(defaults));
+        setGeneradores(defaults);
       }
     } catch (error) {
-      console.error('Error al cargar generadores:', error);
-      setGeneradores([
-        { id: 'G-001', nombre: 'Generador Principal', nivel: 75, estado: 'Operativo', ubicacion: 'Sede Santa Elena' },
-        { id: 'G-002', nombre: 'Generador Secundario', nivel: 45, estado: 'Operativo', ubicacion: 'Sede Santa Elena' },
-        { id: 'G-003', nombre: 'Generador Reserva', nivel: 15, estado: 'Alerta', ubicacion: 'Sede Santa Elena' },
-      ]);
+      console.error('Error cargando generadores:', error);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleRegistrar = async () => {
-    if (!generadorId) {
+  const calcularConsumoPorHora = () => {
+    const litrosNum = parseFloat(litros);
+    const horasNum = parseFloat(horas);
+    if (!isNaN(litrosNum) && !isNaN(horasNum) && horasNum > 0) {
+      return (litrosNum / horasNum).toFixed(1);
+    }
+    return null;
+  };
+
+  const handleGuardar = async () => {
+    if (!selectedId) {
       Alert.alert('Error', 'Seleccione un generador');
       return;
     }
-    
-    const nivelNum = parseInt(nivel);
-    if (!nivel || isNaN(nivelNum) || nivelNum < 0 || nivelNum > 100) {
-      Alert.alert('Error', 'Ingrese un nivel válido (0-100%)');
+    const litrosNum = parseFloat(litros);
+    if (isNaN(litrosNum) || litrosNum <= 0) {
+      Alert.alert('Error', 'Ingrese litros válidos');
       return;
     }
-    
+    const horasNum = parseFloat(horas);
+    if (isNaN(horasNum) || horasNum <= 0) {
+      Alert.alert('Error', 'Ingrese horas de operación válidas');
+      return;
+    }
+    let nivelNum = parseInt(nivel);
+    if (isNaN(nivelNum)) nivelNum = 0;
+    if (nivelNum < 0 || nivelNum > 100) {
+      Alert.alert('Error', 'Nivel debe estar entre 0 y 100');
+      return;
+    }
+
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+    const nuevoRegistro: RegistroCombustible = {
+      id: Date.now().toString(),
+      generadorId: selectedId,
+      litros: litrosNum,
+      horasOperacion: horasNum,
+      nivel: nivelNum,
+      fecha: new Date().toISOString(),
+      comentario,
+      pendiente: true,
+      timestampLocal: Date.now(),
+    };
+
     try {
-      const nuevosGeneradores = generadores.map(g => 
-        g.id === generadorId ? { ...g, nivel: nivelNum, estado: nivelNum < 20 ? 'Alerta' : 'Operativo' } : g
+      // Guardar registro pendiente
+      const pendientesRaw = await AsyncStorage.getItem('registrosPendientes');
+      const pendientes = pendientesRaw ? JSON.parse(pendientesRaw) : [];
+      pendientes.push(nuevoRegistro);
+      await AsyncStorage.setItem('registrosPendientes', JSON.stringify(pendientes));
+
+      // Actualizar nivel del generador local
+      const nuevosGeneradores = generadores.map(g =>
+        g.id === selectedId
+          ? {
+              ...g,
+              nivel: nivelNum,
+              estado: nivelNum < 20 ? 'Alerta' : 'Operativo',
+              litrosActuales: g.capacidadTotal ? (g.capacidadTotal * nivelNum) / 100 : g.litrosActuales,
+            }
+          : g
       );
-      
       await AsyncStorage.setItem('generadores', JSON.stringify(nuevosGeneradores));
-      Alert.alert('Éxito', 'Nivel registrado correctamente (modo offline)');
+      setGeneradores(nuevosGeneradores);
+
+      Alert.alert('Éxito', 'Registro guardado localmente. Se sincronizará cuando haya internet.');
       router.back();
     } catch (error) {
-      Alert.alert('Error', 'No se pudo registrar el nivel');
-      console.error('Error al registrar nivel:', error);
+      Alert.alert('Error', 'No se pudo guardar el registro');
+      console.error(error);
     }
   };
 
+  const consumoPorHora = calcularConsumoPorHora();
+
   if (loading) {
     return (
-      <View style={styles.container}>
+      <View style={styles.center}>
         <Text>Cargando...</Text>
       </View>
     );
   }
 
   return (
-    <PaperProvider>
-      <Appbar.Header>
-        <Appbar.BackAction onPress={() => router.back()} />
-        <Appbar.Content title="Registrar Nivel de Combustible" />
-      </Appbar.Header>
-      
-      <View style={styles.formContainer}>
-        <Text style={styles.formTitle}>Seleccione el generador</Text>
-        
-        {generadores.map(generador => (
+    <View style={{ flex: 1, backgroundColor: Colors.light.background }}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text style={styles.label}>Seleccione generador</Text>
+        {generadores.map(g => (
           <List.Item
-            key={generador.id}
-            title={generador.nombre}
-            description={`ID: ${generador.id} | Nivel actual: ${generador.nivel}%`}
+            key={g.id}
+            title={g.nombre}
+            description={`Nivel actual: ${g.nivel}% · ${g.ubicacion}`}
             left={props => <List.Icon {...props} icon="generator" />}
-            onPress={() => setGeneradorId(generador.id)}
-            style={[
-              styles.listItem,
-              generadorId === generador.id && styles.listItemSelected
-            ]}
+            onPress={() => setSelectedId(g.id)}
+            style={[styles.listItem, selectedId === g.id && styles.selectedItem]}
           />
         ))}
-        
         <Divider style={styles.divider} />
-        
-        <Text style={styles.formTitle}>Ingrese el nivel de combustible</Text>
-        
+
+        <Text style={styles.label}>Litros consumidos</Text>
         <TextInput
           style={styles.input}
-          placeholder="Nivel (%)"
+          keyboardType="numeric"
+          value={litros}
+          onChangeText={setLitros}
+          placeholder="Ej: 150"
+        />
+
+        <Text style={styles.label}>Horas de operación</Text>
+        <TextInput
+          style={styles.input}
+          keyboardType="numeric"
+          value={horas}
+          onChangeText={setHoras}
+          placeholder="Ej: 5.5"
+        />
+
+        <Text style={styles.label}>Nivel actual (%)</Text>
+        <TextInput
+          style={styles.input}
+          keyboardType="numeric"
           value={nivel}
           onChangeText={setNivel}
-          keyboardType="numeric"
+          placeholder="Ej: 45"
         />
-        
+
+        {consumoPorHora && (
+          <View style={styles.infoBox}>
+            <Text style={styles.infoText}>⚙️ Consumo estimado: {consumoPorHora} L/h</Text>
+          </View>
+        )}
+
+        <Text style={styles.label}>Comentario (opcional)</Text>
         <TextInput
-          style={[styles.input, styles.observaciones]}
-          placeholder="Observaciones (opcional)"
-          value={observaciones}
-          onChangeText={setObservaciones}
+          style={[styles.input, styles.textArea]}
           multiline
           numberOfLines={3}
+          value={comentario}
+          onChangeText={setComentario}
+          placeholder="Observaciones"
         />
-        
-        <Button 
-          mode="contained" 
-          style={styles.registrarButton}
-          onPress={handleRegistrar}
-        >
-          Registrar Nivel
+
+        <Button mode="contained" onPress={handleGuardar} style={styles.saveButton} icon="content-save">
+          Guardar registro
         </Button>
-        
-        <Paragraph style={styles.offlineText}>Modo Offline - Los datos se sincronizarán al recuperar conexión</Paragraph>
-      </View>
-    </PaperProvider>
+
+        <Text style={styles.offlineNote}>
+          💾 Modo offline: El registro se guardará localmente y se sincronizará automáticamente
+        </Text>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  formContainer: {
-    padding: 16,
-  },
-  formTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginTop: 16,
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  container: { padding: 16 },
+  label: { fontSize: 14, fontWeight: '600', marginTop: 12, marginBottom: 4, color: '#212529' },
+  input: {
+    borderWidth: 1,
+    borderColor: '#DEE2E6',
+    borderRadius: 8,
+    padding: 10,
+    backgroundColor: '#FFF',
     marginBottom: 8,
   },
-  listItem: {
-    backgroundColor: '#fff',
-    marginBottom: 4,
-  },
-  listItemSelected: {
-    backgroundColor: '#E3F2FD',
-    borderWidth: 1,
-    borderColor: '#1E88E5',
-  },
-  divider: {
-    marginVertical: 16,
-  },
-  input: {
-    height: 40,
-    borderColor: '#ddd',
-    borderWidth: 1,
-    borderRadius: 4,
-    marginBottom: 12,
-    paddingHorizontal: 8,
-    backgroundColor: '#fff',
-  },
-  observaciones: {
-    height: 80,
-    textAlignVertical: 'top',
-  },
-  registrarButton: {
-    marginTop: 16,
-    backgroundColor: '#43A047',
-  },
-  offlineText: {
-    marginTop: 16,
+  textArea: { height: 80, textAlignVertical: 'top' },
+  listItem: { backgroundColor: '#FFF', marginBottom: 4, borderRadius: 8 },
+  selectedItem: { backgroundColor: '#E3F2FD', borderWidth: 1, borderColor: Colors.light.tint },
+  divider: { marginVertical: 16 },
+  infoBox: { backgroundColor: '#E9ECEF', padding: 12, borderRadius: 8, marginVertical: 8 },
+  infoText: { fontSize: 14, fontWeight: '500', color: '#0033A0' },
+  saveButton: { marginTop: 24, backgroundColor: Colors.light.tint, paddingVertical: 6, borderRadius: 8 },
+  offlineNote: {
     textAlign: 'center',
-    color: '#666',
+    marginTop: 16,
+    fontSize: 12,
+    color: '#6C757D',
     fontStyle: 'italic',
   },
 });
