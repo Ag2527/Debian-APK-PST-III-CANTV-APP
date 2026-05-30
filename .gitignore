@@ -1,74 +1,51 @@
+```
 # Dependencies
 node_modules/
 
-# Environment variables
+# Build artifacts
+build/
+dist/
+target/
+
+# Environment
 .env
 .env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+
+# Editors
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+venv/
+.venv/
+.env
 
 # Logs
-logs
 *.log
 
-# Runtime data
-pids
-*.pid
-*.seed
-*.pid.lock
-
-# Coverage directory used by tools like istanbul
-coverage/
-*.lcov
-
-# Temporary folders
-tmp/
-temp/
-
-# System Files
+# OS generated files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
 
-# Expo
-.expo/
-.expo-shared/
+# Testing
+coverage/
+htmlcov/
+.coverage
+*.coverage
 
-# Metro
-.metro/
-
-# Build outputs
-dist/
-build/
-.next/
-out/
-
-# Cache directories
-.cache/
-.nyc_output/
-
-# OS generated files
-ehthumbs.db
-Icon?
-!Icon
-.ipynb_checkpoints
-
-# dotenv environment variables file
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-# Next.js
-.next/
-out/
-
-# Jekyll
-_site/
-
-# Docker
-.docker/
-
-# Expo Router
-.expo/
-.expo-shared/
+# Temporary files
+*.tmp
+*.temp
+*~
+```
